@@ -63,55 +63,54 @@ def demo_ids():
     return [person["id"] for person in roster]
 
 
-def send_reading(astronaut_id, astronaut):
-    astronaut["heart_rate"] += random.randint(-2, 2)
+# Synthetic exercise only. Each tuple is (heart rate, oxygen, temperature,
+# stress on the API's 0-10 scale). Risk labels come from Spring Boot.
+def sample(person, phase):
+    base = person["heart_rate"]
+    if phase == 0:  # back to baseline after the exercise
+        return base + random.randint(-2, 2), 98, 36.8, 3
+    if phase == 1:  # rising workload
+        return random.randint(95, 105), 96, 37.2, random.randint(8, 9)
+    if phase == 2:  # oxygen dip
+        return random.randint(106, 117), random.randint(86, 89), 37.4, 7
+    if phase == 3:  # combined excursion
+        return random.randint(124, 138), random.randint(83, 87), 38.8, 9
+    return (base + random.randint(-4, 4),
+            min(100, person["spo2"] + random.randint(-1, 1)),
+            round(person["temperature"] + random.uniform(-0.2, 0.2), 1),
+            round(person["stress_level"] / 10) + random.randint(-1, 1))
 
-    astronaut["spo2"] += random.choice([-1, 0, 0, 0, 1])
 
-    astronaut["temperature"] += random.uniform(-0.1, 0.1)
-
-    astronaut["stress_level"] += random.randint(-2, 2)
-
-    astronaut["heart_rate"] = max(
-        60, min(100, astronaut["heart_rate"])
-    )
-
-    astronaut["spo2"] = max(
-        94, min(100, astronaut["spo2"])
-    )
-
-    astronaut["temperature"] = max(
-        36.0, min(38.0, astronaut["temperature"])
-    )
-
-    astronaut["stress_level"] = max(
-        0, min(100, astronaut["stress_level"])
-    )
-
-    health_data = {
-        "astronautId": astronaut_id,
-        "heartRate": astronaut["heart_rate"],
-        "spo2": astronaut["spo2"],
-        "temperature": round(
-            astronaut["temperature"], 1
-        ),
-        # API uses 0-10; the dashboard multiplies this by ten.
-        "stressLevel": (astronaut["stress_level"] + 5) // 10
-    }
-
-    api("/health-readings", health_data)
+def send_reading(astronaut_id, person, phase):
+    hr, oxygen, temp, stress = sample(person, phase)
+    api("/health-readings", {
+        "astronautId": astronaut_id, "heartRate": hr, "spo2": oxygen,
+        "temperature": temp, "stressLevel": stress
+    })
 
 
 def main():
     rounds = max(1, min(240, int(os.getenv("ASTRA_ROUNDS", "1"))))
-    interval = max(10, int(os.getenv("ASTRA_INTERVAL_SECONDS", "60")))
+    interval = max(3, int(os.getenv("ASTRA_INTERVAL_SECONDS", "3")))
     ids = demo_ids()
+    crew = list(zip(ids, astronauts.values()))
+    # Start with four distinct scenarios. Rotate every five ticks (15 seconds by default).
+    # Hold high readings between transitions to avoid duplicate alert rows.
     for number in range(rounds):
-        for astronaut_id, astronaut in zip(ids, astronauts.values()):
-            send_reading(astronaut_id, astronaut)
+        start = time.monotonic()
+        for index, (astronaut_id, person) in enumerate(crew):
+            phase = (index + number // 5) % 4
+            final = rounds > 1 and number == rounds - 1
+            if final or rounds == 1:
+                phase = 0
+            elif number % 5 and phase in (2, 3):
+                continue
+            elif number % 5 and phase == 0:
+                phase = 4
+            send_reading(astronaut_id, person, phase)
         print("ASTRA demo round", number + 1, "of", rounds, flush=True)
         if number + 1 < rounds:
-            time.sleep(interval)
+            time.sleep(max(0, interval - (time.monotonic() - start)))
 
 
 if __name__ == "__main__":
