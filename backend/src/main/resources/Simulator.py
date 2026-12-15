@@ -95,7 +95,8 @@ def send_reading(astronaut_id, astronaut):
         "temperature": round(
             astronaut["temperature"], 1
         ),
-        "stressLevel": astronaut["stress_level"]
+        # API uses 0-10; the dashboard multiplies this by ten.
+        "stressLevel": (astronaut["stress_level"] + 5) // 10
     }
 
     api("/health-readings", health_data)
