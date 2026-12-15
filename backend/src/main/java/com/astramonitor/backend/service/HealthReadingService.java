@@ -58,7 +58,7 @@ public class HealthReadingService {
         healthReading.setSpo2(request.getSpo2());
         healthReading.setTemperature(request.getTemperature());
         healthReading.setStressLevel(request.getStressLevel());
-        healthReading.setRecordedAt(LocalDateTime.now());
+        healthReading.setRecordedAt(LocalDateTime.now(java.time.ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
 
         HealthReading savedReading =
                 healthReadingRepository.save(healthReading);
@@ -66,7 +66,7 @@ public class HealthReadingService {
         riskAssessmentService.assessRisk(savedReading);
 
         try {
-            MLPredictionResponse prediction = mlClient.predict(request);
+            MLPredictionResponse prediction = mlClient.predict(request, savedReading.getRecordedAt());
             mlPredictionService.savePrediction(astronaut, prediction);
         } catch (Exception e) {
             System.err.println("ML prediction failed:");

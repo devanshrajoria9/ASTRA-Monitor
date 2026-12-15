@@ -514,6 +514,12 @@
          STATUS CHECK
         </span>
 </div>
+<section aria-label="Experimental anomaly detection" style="margin:0 0 14px;padding:14px 16px;border:1px solid #284457;border-radius:12px;background:#07141f;line-height:1.55">
+<div style="color:#87d4ff;font-size:12px;letter-spacing:.1em">ML · ISOLATION FOREST</div>
+<strong id="mlVerdict" style="font-size:16px;color:#ddefff">Awaiting prediction</strong>
+<div id="mlScore" style="font-size:13px;color:#c6dcec;font-variant-numeric:tabular-nums"></div>
+<small style="color:#9eb3c8">Synthetic demo only · Separate from rule-based risk · No clinical use</small>
+</section>
 <div class="health-list" id="backendHealthStatus">
 <div class="health-row" data-health-field="hr">
 <div class="health-icon">
@@ -1023,7 +1029,27 @@
       const el = document.getElementById('backendConnection');
       if (el) {el.textContent=message;el.style.color=online?'#69e0b6':'#ffd38a';}
     }
+    function showPrediction(result) {
+      const label=document.getElementById('mlVerdict');
+      label.textContent=result?(result.anomalyDetected?'Unusual pattern detected':'No anomaly detected'):'Awaiting prediction';
+      label.style.color=result?(result.anomalyDetected?'#ffd38a':'#68e6c3'):'#ddefff';
+      document.getElementById('mlScore').textContent=result?
+        'Score '+Number(result.anomalyScore).toFixed(5)+' · Flag below '+Number(result.threshold).toFixed(5):'';
+    }
+    async function fetchPrediction(id,key) {
+      const sample=telemetry[key];
+      if(!sample || sample.ml)return;
+      try {
+        const results=await apiGet('/ml-predictions/astronaut/'+id);
+        if(telemetry[key]!==sample || !Array.isArray(results))return;
+        const prediction=results.find(p=>p.recordedAt===sample.timestamp && Number(p.astronautId)===Number(id));
+        if(!prediction || typeof prediction.anomalyDetected!=='boolean' || !Number.isFinite(prediction.anomalyScore))return;
+        sample.ml=prediction;
+        if(selected===key)showPrediction(prediction);
+      } catch(e) { /* Keep unavailable ML separate from the rule-based result. */ }
+    }
     function updateSelectedRisk() {
+      showPrediction(telemetry[selected]?.ml);
       const element=document.querySelector('.latest-update-content');
       if (!element) return;
       const data=telemetry[selected];
@@ -1071,6 +1097,7 @@
       const key=Object.keys(crewApiIds).find(k=>Number(crewApiIds[k])===Number(id));
       if(!key)return;
       try {
+        void fetchPrediction(id,key);
         const risk=await apiGet(`/astronauts/${id}/risk`);
         if(!telemetry[key] || !risk)return;
         telemetry[key].riskLevel=risk.riskLevel||null;
